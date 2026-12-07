@@ -2,6 +2,8 @@
 
 ## 1. Install fast-rlm
 
+Use Python 3.10 or newer:
+
 ```bash
 pip install fast-rlm
 ```
@@ -41,7 +43,7 @@ Verify the installation:
 deno --version
 ```
 
-## 3. Set your API key
+## 3. Choose a backend
 
 fast-rlm uses [OpenRouter](https://openrouter.ai) by default. Set your API key:
 
@@ -49,8 +51,7 @@ fast-rlm uses [OpenRouter](https://openrouter.ai) by default. Set your API key:
 export RLM_MODEL_API_KEY=sk-or-...
 ```
 
-!!! tip
-    Add this to your `.bashrc`, `.zshrc`, or `.envrc` so it persists across sessions.
+This key is for the OpenAI-compatible backend. Vertex uses Google credentials, native Anthropic uses its own key, and CLI and ACP agents use the underlying agent's login. See [Model names](../guide/configuration.md#model-names) for the selectors. Check your installation without calling a model with `fast-rlm --help`.
 
 ## 4. (Optional) Install Bun
 
@@ -94,7 +95,7 @@ bun --version
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `RLM_MODEL_API_KEY` | API key for your LLM provider | _(required)_ |
+| `RLM_MODEL_API_KEY` | API key for the OpenAI-compatible endpoint | Falls back to `OPENAI_API_KEY`, then `OPENROUTER_API_KEY` |
 | `RLM_MODEL_BASE_URL` | OpenAI-compatible base URL | `https://openrouter.ai/api/v1` |
 
 You can point fast-rlm at any OpenAI-compatible API:
