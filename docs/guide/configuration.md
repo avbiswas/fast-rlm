@@ -1,90 +1,55 @@
 # Configuration
 
-## RLMConfig
-
-All configuration is managed through the `RLMConfig` dataclass. Every field has a sensible default.
+Set `primary_agent` to the model you want to run. Leave `sub_agent` out to use the same model for child agents.
 
 ```python
-from fast_rlm import RLMConfig
+from fast_rlm import RLMConfig, run
 
-config = RLMConfig.default()
+config = RLMConfig(primary_agent="z-ai/glm-5", max_global_calls=8)
+result = run("Count the r's in cherry, pear, and strawberry.", config=config)
 ```
 
-### Fields
+## Fields
 
-| Field | Type | Default | Description |
-|-------|------|---------|-------------|
-| `primary_agent` | `str` | **(required, no default)** | Model used for the root agent. Must be set or `run()` raises. |
-| `sub_agent` | `str` | `primary_agent` | Model used for child subagents. When unset, falls back to `primary_agent`. |
-| `max_depth` | `int` | `3` | Max recursive subagent depth |
-| `max_calls_per_subagent` | `int` | `20` | Max LLM calls a single subagent can make |
-| `truncate_len` | `int` | `2000` | Output characters shown to the LLM per step |
-| `max_money_spent` | `float` | `1.0` | Budget cap in USD — raises an error once cumulative spend exceeds it (see note below; it's a soft cap, not a hard ceiling) |
-| `max_completion_tokens` | `int` | `50000` | Max total completion tokens across all subagents — raises an error if exceeded |
-| `max_prompt_tokens` | `int` | `200000` | Max total prompt tokens across all subagents — raises an error if exceeded |
-| `max_global_calls` | `int` | `∞` (`50` for ACP) | Max total LLM calls across the whole run (root + all subagents, every backend) — raises an error once reached. Counts calls, not tokens, so it's the only budget that works for [ACP agents](acp-agents.md). |
+| Field | Default | What it controls |
+|---|---|---|
+| `primary_agent` | Required | Root model or agent selector. |
+| `sub_agent` | Same as `primary_agent` | Model for delegated work. |
+| `max_depth` | `3` | Recursion limit; the root is at depth zero. |
+| `max_calls_per_subagent` | `20` | Step budget for each agent. |
+| `max_global_calls` | No limit; `50` if either selector uses ACP | Call budget shared by root and children. |
+| `truncate_len` | `10000` | Characters of REPL output shown per step. The variable in the REPL is not shortened. |
+| `max_money_spent` | `0.2` | Soft limit in USD, based on reported cost. |
+| `max_completion_tokens` | `50000` | Cumulative completion tokens across the run. |
+| `max_prompt_tokens` | `200000` | Per-call limit on reported input **plus output**, not a running total. |
+| `api_max_retries` | `3` | Retry setting for API requests. |
+| `api_timeout_ms` | `30000` from YAML; `600000` on a bare `RLMConfig()` | API request timeout in milliseconds. CLI agent turns have their own timeout. |
+| `enable_tools` / `enable_structured_io` | `True` / `True` | Enable Python tool support and structured I/O, respectively. |
+| `inherit_tools` / `inherit_mcp` | `False` / `False` | Give children the parent's Python tools or MCP access when the parent does not specify a list. An explicit empty list grants none. |
+| `enable_compression_guard` | `True` | Ask for confirmation before delegating a large, barely shortened context. |
+| `compression_min_chars` / `compression_ratio` | `5000` / `0.6` | Size and relative-length thresholds for that check. |
+| `cli_agents` / `acp_agents` | `None` / `None` | Register a named adapter or replace a built-in preset. |
+| `cli_minimal` | `False` | Enable the CLI preset's optional minimal mode. For Claude Code this requires API billing. |
+| `cli_allow_api_key` | `False` | Allow a CLI to start with an otherwise refused billing key. |
 
-### Modifying config
+For CLI native tool detection, use a plain config dict: `{"primary_agent": "cli:codex?model=gpt-5.5-codex", "cli_native_tools": "error"}`. This engine setting accepts `"error"` (default), `"warn"` or `"off"`; it is not a Python dataclass field.
 
-`RLMConfig` is a dataclass — just set attributes directly:
-
-```python
-config = RLMConfig.default()
-config.primary_agent = "openai/gpt-5.2"
-config.max_depth = 5
-config.max_money_spent = 3.0
-config.max_completion_tokens = 100000
-config.max_prompt_tokens = 500000
-```
-
-### Using a dict
-
-You can also pass a plain dict if you prefer:
-
-```python
-from fast_rlm import run
-
-result = run(
-    "Summarize this document",
-    config={"primary_agent": "openai/gpt-5.2-codex", "max_depth": 5},
-)
-```
-
-Dict values are merged on top of the defaults from `rlm_config.yaml`.
-
-!!! warning "`max_money_spent` is a soft cap, not a hard ceiling"
-    The budget is tracked as a single running total across **every** LLM call in the trace — the root agent, all nested subagents at every depth, and the delegation-confirmation calls. That accounting is complete. But the limit is checked *after each call returns*, so it can only stop the **next** call, never calls already in flight.
-
-    This matters because `batch_llm_query(...)` fans out subagents in parallel. All of a batch's calls launch before any of them pushes the cumulative total over the limit, so their tokens are spent (and billed) before the cap trips. Realized spend can therefore **overshoot the limit by roughly `batch_width × cost-per-call`** — e.g. a 5-wide batch against a `$0.05` cap was observed to reach `~$0.19` before halting. Treat `max_money_spent` as "stop once I notice I'm over," not a guaranteed ceiling, and set it with headroom below your true limit. Deep/wide configs (`max_depth`, parallel batches) overshoot more.
-
-    The cap is also **per run (per process)**: the running total resets each time the engine starts, so separate invocations — e.g. benchmarking two models — each get their own independent budget. Nothing tracks spend *across* runs.
-
-!!! note "Cost tracking depends on your provider"
-    Not all API providers return cost information in their responses. OpenRouter includes cost data, but OpenAI and most other providers do not. If your provider doesn't return cost, `max_money_spent` won't be able to enforce a budget **at all** (the check is skipped when cost is `null`) and cost will show as "Unknown" in the UI. In that case, use `max_completion_tokens` and `max_prompt_tokens` to control spending instead — these work with any provider since token counts are always returned.
+!!! warning "A dollar budget is not a billing ceiling"
+    fast-rlm checks spend after a call returns. The last call and calls already in flight can take the run over budget. If the backend reports no cost, the dollar limit cannot stop it. Use `max_global_calls` to bound calls, especially on ACP, which reports neither cost nor tokens. Each run gets a new budget.
 
 ## How config merging works
 
-1. Defaults are loaded from the bundled `rlm_config.yaml`
-2. Your overrides (from `RLMConfig` or `dict`) are applied on top
-3. The merged config is written to a temp file and passed to the engine
-
-This means you only need to specify what you want to change — everything else keeps its default value.
+A dict overrides just the keys you supply in the engine's `rlm_config.yaml`. `RLMConfig.default()` reads that YAML into a dataclass you can edit. Passing a dataclass sends **all** its fields, so `RLMConfig(...)` uses the constructor defaults rather than inheriting individual YAML settings. `instruction`, `tools`, `output_schema` and `log_dir` are arguments to [`run()`](../getting-started/quickstart.md#parameters), not config fields.
 
 ## Model names
 
-fast-rlm uses [OpenRouter](https://openrouter.ai) by default, so model names follow the OpenRouter format: `provider/model-name`.
+| To use | Set `primary_agent` to | Authentication |
+|---|---|---|
+| OpenRouter (default endpoint) | A listed model, e.g. `z-ai/glm-5` | `RLM_MODEL_API_KEY`, then `OPENAI_API_KEY`, then `OPENROUTER_API_KEY` |
+| Another OpenAI-compatible endpoint | The endpoint's own model ID | Same key order; set `RLM_MODEL_BASE_URL` |
+| Vertex AI | `vertex/google/gemini-2.5-flash`, for example | Google ADC and `GOOGLE_CLOUD_PROJECT`; `vertex=True` selects Vertex for API models run through Python |
+| Native Anthropic | `claude-…` or `anthropic/claude-…` | `ANTHROPIC_API_KEY` or `RLM_ANTHROPIC_API_KEY`; without a native key the model goes to the compatible endpoint |
+| [CLI agent](cli-agents.md) | `cli:claude-code?model=sonnet`, for example | Install and log in to the agent CLI; name a model for built-in presets |
+| [ACP agent](acp-agents.md) | `acp:opencode`, for example | Install the adapter with `fast-rlm acp install` and log in to the underlying agent |
 
-Since agents write and execute Python code in a REPL, **choose models that are strong at coding**. Recommended models:
-
-| Model | Name |
-|-------|------|
-| GPT-5.2 Codex | `openai/gpt-5.2-codex` |
-| Claude Sonnet 4.6 | `anthropic/claude-sonnet-4-6` |
-| Gemini 3.1 Pro Preview | `google/gemini-3.1-pro-preview` |
-| MiniMax M2.5 | `minimax/minimax-m2.5` |
-| GLM-5 | `z-ai/glm-5` |
-
-Browse the full list at [openrouter.ai/models](https://openrouter.ai/models).
-
-!!! tip "Using a different provider"
-    If you're pointing `RLM_MODEL_BASE_URL` at a different API (e.g. OpenAI directly), use that provider's model names instead (e.g. `gpt-5.2-codex` instead of `openai/gpt-5.2-codex`).
+Use model IDs available to your account. OpenRouter lists its current IDs in the [model catalog](https://openrouter.ai/models).

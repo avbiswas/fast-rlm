@@ -7,7 +7,7 @@ Codex, opencode, and others — as the model behind a run.
 !!! tip "For Claude Code, Codex and opencode, prefer `cli:`"
     [CLI agents](cli-agents.md) drive those three through their own
     non-interactive modes. No install step, no Node/npx, no bridge package to
-    fall behind — and token/cost budgets actually work. ACP remains the route
+    fall behind — and token budgets apply when the CLI reports usage. ACP remains the route
     for any *other* agent that speaks the protocol, and stays fully supported.
 
 ## Installation (opt-in)
@@ -185,7 +185,7 @@ configs into the throwaway cwd before each launch:
 | `acp:codex` | `-c sandbox_permissions=[]` flag in launch args | Passes an empty permissions array to the codex binary at startup |
 
 After stripping, the agent can only return text (specifically ` ```repl ``` ` blocks).
-All data access, computation, and side-effects go through the REPL.
+These settings aim to keep work in the REPL. They are not a host security boundary.
 
 > **Backdoor agents do not get this automatically.** Agents registered via
 > `acp_agents` are launched as-is — no config files are injected, no permission
@@ -195,15 +195,13 @@ All data access, computation, and side-effects go through the REPL.
 
 ## Safety & limitations
 
-- **Isolated cwd.** Every ACP agent runs in a throwaway temp directory, so any stray
-  write is contained there rather than in your project.
+- **Isolated cwd.** Every ACP agent runs in a throwaway temp directory, which keeps relative writes away from the project but does not restrict absolute paths.
 - **Read-only enforcement varies by agent:**
     - opencode / Claude Code `plan` mode is a **hard block** — edit tools are removed.
     - Codex `read-only` is **approval-gated**, and the ACP bridge auto-approves
-      permission prompts, so codex *can* still write. The isolated temp cwd is its
-      real guardrail.
+      permission prompts, so codex *can* still write. A temporary directory does not prevent that.
     - Agents with **no session modes** (e.g. cursor, hermes) have no `readonly_mode`
-      and are contained by the temp cwd alone.
+      and get no read-only guarantee from the temp cwd.
 - **Budgets — only `max_global_calls` works.** ACP agents report no token usage,
   so `max_money_spent`, `max_completion_tokens`, and `max_prompt_tokens` are
   **inert** for them (always zero, never trip). The one budget that applies is

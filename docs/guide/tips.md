@@ -2,6 +2,8 @@
 
 ## Best practices
 
+The examples below use `config = {"primary_agent": "z-ai/glm-5"}`.
+
 ### Place your task at the start or end of the prompt
 
 RLMs explore long prompts by writing code, slicing context, and finding keywords — the REPL restricts the amount of context the LLM can see (you can configure this using the config param `truncate_len`). If your task description is buried in the middle, the agent may struggle to find it. Always put the task at the very top or bottom of the prompt so the agent sees it immediately.
@@ -10,13 +12,13 @@ RLMs explore long prompts by writing code, slicing context, and finding keywords
 # Good — task is at the top, data follows
 result = fast_rlm.run(
     "Summarize the key takeaways from these meeting notes.\n\n"
-    + meeting_notes
+    + meeting_notes, config=config,
 )
 
 # Also good — data first, task at the end
 result = fast_rlm.run(
     meeting_notes + "\n\n"
-    "Given the meeting notes above, summarize the key takeaways."
+    "Given the meeting notes above, summarize the key takeaways.", config=config,
 )
 ```
 
@@ -30,13 +32,13 @@ result = fast_rlm.run(
     "Find the top 5 products by revenue.\n\n"
     "```csv\n"
     + csv_data +
-    "\n```"
+    "\n```", config=config,
 )
 ```
 
 ### Use strong coding models
 
-RLM agents write and execute Python code to solve tasks — model quality matters a lot. Check coding benchmarks and pick models that perform well on code generation. See the [Configuration](configuration.md#model-names) page for recommended models.
+RLM agents write and execute Python code to solve tasks. Pick a model that handles your examples well; see [Model names](configuration.md#model-names) for how to select it.
 
 ### Add domain context when needed
 
@@ -50,7 +52,7 @@ result = fast_rlm.run(
     "I have provided two documents below, separated by markdown ## headers.\n"
     "## API Reference\n" + docs + "\n\n"
     "## Error Logs\n" + logs + "\n\n"
-    "Using the API reference, diagnose why the errors in the logs are occurring."
+    "Using the API reference, diagnose why the errors in the logs are occurring.", config=config,
 )
 ```
 
@@ -71,7 +73,7 @@ In early experiments, keep `max_depth`, `max_calls_per_subagent`, and `max_money
 ```python
 from fast_rlm import run, RLMConfig
 
-config = RLMConfig.default()
+config = RLMConfig(primary_agent="z-ai/glm-5", max_global_calls=10)
 config.max_depth = 2
 config.max_calls_per_subagent = 10
 config.max_money_spent = 0.50

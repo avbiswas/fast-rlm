@@ -5,25 +5,23 @@ A `Session` lets follow-up queries reuse the work of earlier ones instead of re-
 ```python
 import fast_rlm
 
-session = fast_rlm.Session(session_dir="sessions", session_id="podcasts",
+session = fast_rlm.Session(session_dir="runs", session_id="fruit",
                            config={"primary_agent": "z-ai/glm-5"})
 
-r1 = session.query("Here are all transcripts... Build a guest index and "
-                   "summarize what the ML guests said about AGI.\n" + transcripts)
-r2 = session.query("Using the index you already built: which guests were most "
-                   "optimistic about AGI timelines?")   # no re-exploration
+r1 = session.query("Save apple, pear, and cherry in a list called fruits.")
+r2 = session.query("Which names in fruits contain an r?")
 ```
 
 ## Where state lives
 
-Both arguments are optional, and how you pass them decides whether anything touches disk:
+Both arguments are optional, and how you pass them decides whether the on-disk state survives when the session closes:
 
 | Call | State location | Resumable later? |
 |---|---|---|
 | `Session()` | private temp dir, **auto-deleted** on close / GC / exit | No — every `Session()` is a clean slate |
 | `Session(session_dir="runs")` | `runs/state.json` | Yes — re-open the same dir |
-| `Session(session_dir="runs", session_id="podcasts")` | `runs/podcasts/state.json` | Yes — `session_id` namespaces many sessions under one dir |
-| `Session(session_id="podcasts")` | — | `ValueError`: an id needs a dir |
+| `Session(session_dir="runs", session_id="fruit")` | `runs/fruit/state.json` | Yes — `session_id` namespaces many sessions under one dir |
+| `Session(session_id="fruit")` | — | `ValueError`: an id needs a dir |
 
 The default `Session()` is **ephemeral**: queries in the same object still share variables, but nothing is written to a path a later run could accidentally resume — so experiments never pick up stale state by mistake. Close it early with `session.close()` or a `with` block; otherwise it is cleaned up when the object is collected or the process exits.
 
@@ -47,7 +45,7 @@ Not saved: `context` (it holds each query anew), open handles, generators, JS pr
 
 ## What the resumed agent sees
 
-A resumed query starts a **fresh conversation** (the old one is not carried; per-query context stays bounded no matter how old the session is), seeded with:
+A resumed query starts a **fresh conversation** (the old chat is not replayed, but the ledger and saved code can grow), seeded with:
 
 1. a preamble: earlier queries + `FINAL` answers, and the full code dump — the agent's own comments double as notes;
 2. the step-0 probe printing the ground-truth inventory of restored variables (type, preview, comment, note) and any restore failures.
@@ -57,7 +55,7 @@ A resumed query starts a **fresh conversation** (the old one is not carried; per
 By default it does, controlled by `add_session_code_to_context` (default `True`; CLI `--no-session-code` to turn it off):
 
 ```python
-session = fast_rlm.Session(session_dir="runs/podcasts",
+session = fast_rlm.Session(session_dir="runs/fruit",
                            add_session_code_to_context=True)  # default
 ```
 
@@ -101,8 +99,8 @@ session.clear()      # delete state; next query starts fresh
 `fast-rlm-log` shows a session's query timeline across all its runs — point it at the session directory (or its `state.json`):
 
 ```
-fast-rlm-log runs/podcasts            # text summary (--stats, default)
-fast-rlm-log runs/podcasts --tui      # interactive session timeline
+fast-rlm-log runs/fruit            # text summary (--stats, default)
+fast-rlm-log runs/fruit --tui      # interactive session timeline
 ```
 
 **`--stats`** prints each completed query, its `FINAL`, and — for runs recorded since session log-linking — that run's step count, tokens, and cost pulled from its `.jsonl` transcript, plus a session-wide total.
@@ -114,7 +112,7 @@ Sessions created before log-linking won't have the run links — they show `(not
 ## Scope and guarantees
 
 - **Root agent only.** Sub-agents never see or contribute session state; they stay fresh and isolated.
-- **Saved code is shown, never re-executed** (replaying old `llm_query` calls would be non-deterministic and cost money). The only re-execution is function/class definitions, which are deterministic.
+- **Saved code is shown, never re-executed** (replaying old `llm_query` calls would be non-deterministic and cost money). The only re-execution is function/class definitions, which may themselves execute code. Resume only state you trust.
 - **Not a 1:1 process clone** — it is a directory of your agent's variables and notes, which is exactly what a follow-up query needs.
 
 > **One live query per session directory.** State is written per step with no cross-process lock, so two queries running against the same persistent session dir at the same time (in one process or across processes) will race and one can clobber the other's saved state. Run queries in a session serially; use separate `session_id`s (or separate dirs) for concurrent work.

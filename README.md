@@ -4,7 +4,7 @@
 [![GitHub](https://img.shields.io/github/stars/avbiswas/fast-rlm)](https://github.com/avbiswas/fast-rlm)
 [![Docs](https://img.shields.io/badge/docs-avbiswas.github.io%2Ffast--rlm-blue)](https://avbiswas.github.io/fast-rlm/)
 
-A minimal implementation of Recursive Language Models (RLMs) using Deno and Pyodide.
+A Python API and command-line tool for Recursive Language Models (RLMs). The engine runs on Deno and executes the agent's Python code in Pyodide.
 
 [GitHub](https://github.com/avbiswas/fast-rlm) | [Documentation](https://avbiswas.github.io/fast-rlm/) | [PyPI](https://pypi.org/project/fast-rlm/)
 
@@ -72,12 +72,12 @@ from fast_rlm import RLMConfig
 # primary_agent is REQUIRED — there is no default model.
 config = RLMConfig(primary_agent="z-ai/glm-5")
 
-result = fast_rlm.run("Generate 50 fruits and count number of r", config=config)
+result = fast_rlm.run("Count the r's in cherry, pear, and strawberry.", config=config)
 print(result["results"])
 print(result["usage"])
 ```
 
-> **`primary_agent` is required.** Every `run()` needs a config that sets it (e.g. `RLMConfig(primary_agent="...")`); `sub_agent` is optional and defaults to `primary_agent`. The shorter examples below omit `config=` for brevity — pass the `config` above to run them.
+> **`primary_agent` is required.** Every `run()` needs a config that sets it (e.g. `RLMConfig(primary_agent="...")`); `sub_agent` is optional and defaults to `primary_agent`. The examples below reuse this `config`.
 
 ### From the command line
 
@@ -85,7 +85,7 @@ The same engine is available as a `fast-rlm` CLI — handy for one-off runs and 
 
 ```bash
 # A plain prompt
-fast-rlm "Generate 50 fruits and count number of r" --primary-agent z-ai/glm-5
+fast-rlm "Count the r's in cherry, pear, and strawberry." --primary-agent z-ai/glm-5
 
 # Feed a file as the context. Parsed by extension:
 #   .json/.yaml/.yml -> dict/list   .jsonl/.ndjson -> list[dict]
@@ -116,7 +116,7 @@ fast_rlm.run(input_file="reviews.json", instruction="Aggregate into a verdict", 
 
 ## Model backends
 
-The `primary_agent` / `sub_agent` string selects one of four backends:
+The `primary_agent` / `sub_agent` string selects one of five backends:
 
 | Mode | Example `primary_agent` | What it is |
 |---|---|---|
@@ -128,7 +128,7 @@ The `primary_agent` / `sub_agent` string selects one of four backends:
 
 Set the credential only for the backend(s) you use — see **Backend setup** at the end of this README. An ACP-only run needs no API key at all.
 
-## Arbitrarily Long Context
+## Long Context
 
 The key idea behind RLMs is that the prompt can be arbitrarily long — far beyond any model's context window. The agent explores it programmatically through the REPL rather than trying to fit it all into a single call.
 
@@ -140,7 +140,7 @@ transcripts = open("lex_fridman_all_transcripts.txt").read()  # millions of toke
 result = fast_rlm.run(
     "Here are the transcripts of all Lex Fridman podcasts. "
     "Summarize what the first 5 Machine Learning guests had to say about AGI.\n\n"
-    + transcripts
+    + transcripts, config=config,
 )
 print(result["results"])
 ```
@@ -171,6 +171,7 @@ result = fast_rlm.run(
         ],
     },
     output_schema=Verdict,
+    config=config,
 )
 
 verdict = Verdict.model_validate(result["results"])
@@ -209,7 +210,7 @@ def filter_short(items: list[str], max_len: int = 20) -> list[str]:
     """Return only items shorter than max_len."""
     return [x for x in items if len(x) < max_len]
 
-result = fast_rlm.run("Pick the short titles from the list." + str(list_of_titles), tools=[filter_short])
+result = fast_rlm.run("Pick the short titles from the list." + str(list_of_titles), tools=[filter_short], config=config)
 ```
 
 Two rules apply to any tool that may be handed to a sub-agent:
@@ -219,7 +220,7 @@ Two rules apply to any tool that may be handed to a sub-agent:
 
 The agent can also `def` new functions inside the REPL at any time and pass them down the same way.
 
-Currently all tools are expected to be Python functions. These functions are available inside the REPL. They are NOT available when the LLM produces code or generates reasoning steps.
+Currently all tools are expected to be Python functions. Python tools run inside the REPL. The model uses them by generating a call in a REPL block.
 
 ## Passing environment variables inside the REPL
 
@@ -245,6 +246,7 @@ def search_web(query: str, top_k: int = 5) -> list[dict]:
 
 result = fast_rlm.run(
     "Find three recent papers on recursive language models.",
+    config=config,
     tools=[search_web],
     env_variables={"TAVILY_API_KEY": os.environ["TAVILY_API_KEY"]},
 )
@@ -254,7 +256,7 @@ Behavior:
 
 - `env_variables` must be a `dict[str, str]`.
 - Each entry is injected into `os.environ` inside **every** Pyodide REPL spawned by the run — the root agent and all sub-agents.
-- They are **not** set on the host Deno process and never appear in prompts, logs, or model context. The model only ever sees a tool's signature + docstring, so the key stays hidden as long as your tool doesn't print or return it.
+- They are not added to the system prompt, but agent-written code can read and print them. Printed values can reach logs and later model calls. Only provide credentials you trust the agent to use.
 - Tools read them with the normal `os.environ["..."]` (do the `import os` inside the tool body — see the self-containment rule above).
 
 
@@ -289,7 +291,7 @@ Behavior and limits:
 
 - **Crash-safe.** State is written after every step (atomically), not at the end — a killed run resumes from its last completed step.
 - **Not a 1:1 process clone.** Open handles, generators, and JS proxies don't survive; they're reported to the agent as dropped on resume. Variables over 5 MB pickled are skipped.
-- **The conversation is not carried.** A resumed query starts a fresh conversation seeded with the query/answer ledger, the code dump (comments included), and a live inventory of restored variables — so per-query context stays bounded no matter how old the session is.
+- **The conversation is not carried.** A resumed query starts a fresh conversation seeded with the query/answer ledger, the code dump (comments included), and a live inventory of restored variables — so the full chat is not replayed. Saved code and history can still grow.
 - **Showing earlier code makes follow-ups faster.** By default the resumed agent sees the code it ran before (`add_session_code_to_context=True`, CLI `--no-session-code` to disable). In our experiments this made multi-query sessions markedly cheaper — the agent reuses *how* it built things instead of re-exploring the restored state each time — while staying just as accurate. Turn it off only when minimizing the resume prompt matters more than speed.
 - **`context` is not saved** (it holds each query anew). The agent has a `commit(name, note="...")` function to annotate a variable or force-save skipped names like `context`.
 - **Sub-agents are unaffected** — they stay fresh and isolated; only the root agent's state persists.
@@ -307,6 +309,7 @@ Here is the user's instructions - you must follow it closely:
 ```python
 result = fast_rlm.run(
     "Summarize the attached incident report.",
+    config=config,
     instruction="Write all output in formal British English and never use bullet points.",
 )
 ```
@@ -343,6 +346,7 @@ import fast_rlm
 
 result = fast_rlm.run(
     "Read /data/report.md and summarize it in three bullets.",
+    config=config,
     mcp_servers={
         # stdio: fast-rlm SPAWNS the server (and kills it on exit) — you don't run it.
         "fs":   {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"]},
@@ -362,7 +366,7 @@ uvx mcp-server-fetch                                     # Python-based
 
 | Config key | Transport | Who runs the server? | Notes |
 |---|---|---|---|
-| `command` (+ `args`, `cwd`, `env`) | stdio | fast-rlm spawns it | grants Deno `--allow-run`; **a shell/filesystem server is full host access, not sandboxed** |
+| `command` (+ `args`, `cwd`, `env`) | stdio | fast-rlm spawns it | the launcher grants permission to spawn the configured command; **a shell/filesystem server is full host access, not sandboxed** |
 | `url` (+ `headers`) | HTTP | you (must be listening) | |
 
 Inside the REPL the agent gets a small, lazy discovery API (the step-0 probe only shows counts, never full schemas):
@@ -389,7 +393,7 @@ result = run(
 )
 ```
 
-All config fields:
+Common settings (see the [full configuration reference](docs/guide/configuration.md)):
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -398,7 +402,7 @@ All config fields:
 | `max_depth` | `int` | `3` | Max recursive subagent depth |
 | `max_calls_per_subagent` | `int` | `20` | Max LLM calls per subagent |
 | `truncate_len` | `int` | `10000` | Output chars shown to the LLM per step. **Quality-critical** for document/navigation tasks — too low and the model sees only a truncated slice of gathered results and guesses the rest. Raise further for large-context extraction. |
-| `max_money_spent` | `float` | `0.2` | Hard budget cap in USD. On OpenRouter, real spend is read from `usage.cost_details` (the top-level `cost` is `0` for BYOK keys), so the cap fires correctly. Where no cost is reported, use `max_global_calls` to bound the run. |
+| `max_money_spent` | `float` | `0.2` | Soft USD limit checked after a call returns; concurrent calls can overshoot. For OpenRouter BYOK, reported upstream cost is added to the router fee. Where no cost is reported, use `max_global_calls` to bound the run. |
 | `max_completion_tokens` | `int` | `50000` | Max total completion tokens across all subagents (cumulative) |
 | `max_prompt_tokens` | `int` | `200000` | **Per-call** ceiling on a single LLM call's input + output tokens (not a run-wide sum). Bounds how large any one agent's context may grow; the run stops when a single call exceeds it. |
 | `max_global_calls` | `int` | `∞` (50 for ACP) | Max total LLM calls across the whole run (root + all subagents) |
@@ -438,7 +442,7 @@ Each `event` is a dict with `event_type` (`"code_generated"`, `"execution_result
 
 - **Place your task at the top or bottom of the prompt** — the REPL restricts how much context the LLM sees, so don't bury the task in the middle.
 - **Mark structured data with backtick blocks** — wrap JSON, CSV, etc. in fenced code blocks and name the format in the prompt.
-- **Use strong coding models** — agents write and execute Python, so coding benchmarks matter. See [recommended models](https://avbiswas.github.io/fast-rlm/guide/configuration/#model-names).
+- **Use strong coding models** — agents write and execute Python. See [Model names](docs/guide/configuration.md#model-names) for how to select one.
 - **Inject domain docs when needed** — for obscure domains, add reference material and tell the agent how it's organized (e.g. with `##` headers).
 - **Check logs and start with strict limits** — review what the agent is doing before scaling up. Prompt changes usually help more than bigger budgets.
 
@@ -499,78 +503,7 @@ fast-rlm-log logs/run_xxx.jsonl --tui
 
 ## Development (from source)
 
-### 1. Install Deno
-
-Windows (npm):
-
-```powershell
-npm install -g deno
-```
-
-macOS / Linux:
-
-```bash
-curl -fsSL https://deno.land/install.sh | sh
-```
-
-Then add Deno to your `PATH`:
-
-```bash
-export DENO_INSTALL="$HOME/.deno"
-export PATH="$DENO_INSTALL/bin:$PATH"
-```
-
-### 2. Install Bun (for the log viewer)
-
-```bash
-curl -fsSL https://bun.sh/install | bash
-cd tui_log_viewer && bun install
-```
-
-### 3. API Key Setup
-
-Set your key in `.env` or `.envrc`:
-
-```bash
-export RLM_MODEL_API_KEY=sk-or-...
-```
-
-### 4. Configuration
-
-Edit `rlm_config.yaml` at the project root:
-
-```yaml
-max_calls_per_subagent: 20
-max_depth: 3
-truncate_len: 10000
-primary_agent: "z-ai/glm-5"   # REQUIRED — no default
-# sub_agent is optional; omit it to reuse primary_agent for subagents
-sub_agent: "minimax/minimax-m2.5"
-max_money_spent: 0.2
-max_completion_tokens: 50000
-max_prompt_tokens: 200000
-```
-
-### 5. Running
-
-```bash
-# Run the example
-deno task test_counting_r
-
-# Run the subagent directly
-echo "What is 2+2?" | deno task subagent
-
-# View logs
-./viewlog logs/<logfile>.jsonl
-```
-
-### 6. Benchmarks
-
-```bash
-uv sync --extra benchmarks
-uv run benchmarks/oolong_synth_benchmark.py
-uv run benchmarks/longbench_benchmark.py
-```
+From a checkout, run `uv sync`, then `uv run fast-rlm --help`. See the [source guide](docs/development/from-source.md) for the engine layout and how to build the docs.
 
 ---
 
@@ -604,7 +537,7 @@ primary_agent: "vertex/claude-sonnet-4-6"
 
 ### 3. Anthropic API (native)
 
-Claude models (`claude-*` or `anthropic/claude-*`) use the native Anthropic API when `ANTHROPIC_API_KEY` is set. If the native call is unavailable, fast-rlm transparently falls back to the OpenAI-compatible endpoint — so `anthropic/...` strings keep working through OpenRouter even without an Anthropic key.
+Claude models (`claude-*` or `anthropic/claude-*`) use the native Anthropic API when `ANTHROPIC_API_KEY` is set. If no native key is set, fast-rlm uses the OpenAI-compatible endpoint — so `anthropic/...` strings keep working through OpenRouter even without an Anthropic key.
 
 ```bash
 export ANTHROPIC_API_KEY=sk-ant-...
@@ -623,7 +556,7 @@ Drives a local coding agent through its **own** non-interactive mode (`claude -p
 `codex exec`, `opencode run`) — no API key needed (the agent uses its own CLI
 login), no install step, and no Node/npx. Unlike ACP there is no bridge package
 between fast-rlm and the agent, so it cannot lag behind a CLI release; and
-because these CLIs report token usage, the token/cost budgets work normally.
+because the presets parse token usage, token budgets can apply. A dollar limit needs a CLI that also reports cost.
 
 ```yaml
 primary_agent: "cli:claude-code?model=claude-sonnet-5"   # model is required
@@ -663,7 +596,7 @@ primary_agent: "acp:opencode"      # or "acp:claude-code", "acp:codex"
 Drives a coding agent through its **own** non-interactive mode as the "brain".
 The agent gets fast-rlm's system prompt + history and replies with a
 ```` ```repl ```` block, which fast-rlm executes in its own Pyodide sandbox —
-exactly like any other model. **The agent never runs the code or writes files.**
+exactly like any other model. fast-rlm runs the REPL block. Native tool restrictions depend on the CLI; a temporary working directory is not a sandbox.
 
 Nothing to install: you need only the agent's CLI, logged in as usual.
 
@@ -685,15 +618,13 @@ is invisible in your config, and for Claude Code it is Opus (~$0.17/step).
 **Why prefer this over `acp:`** for these three agents: no bridge package
 between fast-rlm and the agent (so nothing to lag behind a CLI release), no
 Node/npx, no install step, subprocess permission scoped to the named binaries
-instead of a blanket grant — and **token/cost budgets work**, because these CLIs
-report usage where ACP reports none.
+instead of a blanket grant — and token budgets apply when the CLI reports usage. Dollar limits require reported cost.
 
 > **Billing safety.** `claude` silently prefers `ANTHROPIC_API_KEY` over your
 > Pro/Max login, so a run you think uses your plan gets metered instead — with
 > no warning. `cli:claude-code` therefore **refuses to start** while that key is
-> set; unset it, or opt in explicitly with `cli_allow_api_key`. The preset also
-> pins **Sonnet** (Claude Code's own default is Opus, ~$0.17/step); override
-> Aliases and exact ids both pass through (`?model=sonnet`,
+> set; unset it, or opt in explicitly with `cli_allow_api_key`. The preset requires an explicit model.
+> Aliases and exact IDs both pass through (`?model=sonnet`,
 > `?model=claude-sonnet-5`); pin an exact id for anything you need to reproduce
 > later.
 
@@ -734,8 +665,7 @@ fast-rlm can also use any agent that speaks the
 **For Claude Code, Codex and opencode, prefer the `cli:` backend above** — ACP is
 the route for other ACP-speaking agents, and remains fully supported. The agent is prompted with fast-rlm's system prompt + history and replies
 with a ```` ```repl ```` block, which fast-rlm executes in its own Pyodide sandbox —
-exactly like any other model. **The agent itself runs read-only and never writes
-files or runs the code; fast-rlm does.**
+exactly like any other model. fast-rlm executes the REPL code; restrictions on the external agent depend on its adapter.
 
 Select one with an `acp:` prefix on `primary_agent`/`sub_agent` (mirrors the
 `vertex/` convention):
@@ -837,13 +767,11 @@ before each launch:
 
 **Safety & caveats:**
 
-- Every ACP agent runs in a throwaway temp `cwd`, so a stray write is contained.
+- Every ACP agent starts in a throwaway working directory. This is not a filesystem sandbox.
 - When the agent has a read-only session mode (`readonly_mode`), fast-rlm switches
   into it. The presets do this automatically: opencode/claude-code use `plan` (a
-  hard block); codex uses `read-only` (approval-gated — it may still write if it
-  asks, so the temp `cwd` is its real guardrail).
-- Agents with **no session modes** (e.g. cursor, hermes) are contained by the temp
-  `cwd` alone.
+  hard block); codex uses `read-only` (approval-gated; it may still write).
+- Agents with **no session modes** (e.g. cursor, hermes) get no read-only guarantee from a temp `cwd` alone.
 - **Budgets:** ACP agents report no token usage, so `max_money_spent`,
   `max_completion_tokens`, and `max_prompt_tokens` are **inert** for them (always
   zero, never trip). The only budget that works is **`max_global_calls`**, which

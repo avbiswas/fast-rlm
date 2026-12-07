@@ -1,6 +1,6 @@
 # Log Viewer
 
-Every run saves a `.jsonl` log file to `logs/`. The log captures every step: code generated, output produced, usage stats, and final results across all agents and sub-agents.
+Every run saves a `.jsonl` log file to `logs/` in the current working directory by default. Set `run(..., log_dir="traces")` or `fast-rlm --log-dir traces` to change it. The log captures every step: code generated, output produced, usage stats, and final results across all agents and sub-agents.
 
 ![TUI Log Viewer](../images/tui.jpeg)
 
@@ -32,7 +32,7 @@ fast-rlm-log logs/run_2026-02-23T20-33-30-936Z.jsonl --tui
 ```
 
 !!! note "Requires Bun"
-    The TUI viewer is built with [OpenTUI](https://github.com/anthropics/opentui) and requires [Bun](https://bun.sh/). Dependencies are installed automatically on first run.
+    The TUI viewer is built with [OpenTUI](https://github.com/anomalyco/opentui) and requires [Bun](https://bun.sh/). Dependencies are installed automatically on first run.
 
 ### TUI controls
 
@@ -47,6 +47,10 @@ fast-rlm-log logs/run_2026-02-23T20-33-30-936Z.jsonl --tui
 | `O` | Toggle final output modal |
 | `q` / `Ctrl+C` | Quit |
 
+## Session timeline
+
+Pass a session directory or its `state.json` instead of a log file to list completed queries. Add `--tui` to open a linked query's run; see [Resumable Sessions](sessions.md#viewing-a-session).
+
 ## Programmatic access
 
 The log file path is included in every `run()` result:
@@ -54,7 +58,7 @@ The log file path is included in every `run()` result:
 ```python
 import fast_rlm
 
-result = fast_rlm.run("What is 2+2?")
+result = fast_rlm.run("What is 2+2?", config={"primary_agent": "z-ai/glm-5"})
 print(result["log_file"])  # e.g. "./logs/run_2026-02-23T20-33-30-936Z.jsonl"
 ```
 

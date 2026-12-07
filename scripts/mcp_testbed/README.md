@@ -2,7 +2,7 @@
 
 A tiny, self-contained MCP server used to develop and test fast-rlm's MCP
 integration. It exposes every primitive (tools, resources, prompts) and runs
-over **both** transports the eventual RLM client must support:
+over **both** transports supported by the RLM client:
 
 - **stdio** — client spawns the server as a subprocess (`stdio.ts`)
 - **Streamable HTTP** — stateful sessions over HTTP + SSE (`http.ts`)
@@ -17,7 +17,7 @@ Each has its own stdio + HTTP entrypoint.
 ## Setup
 
 ```bash
-cd mcp_testbed
+cd scripts/mcp_testbed
 bun install
 ```
 

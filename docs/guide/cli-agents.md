@@ -27,7 +27,7 @@ there is no bridge to fall out of date. Concretely, compared to `acp:`:
 | Install step | `fast-rlm acp install` | none |
 | Needs Node/npx | yes (bridge packages) | no |
 | Startup | downloads/launches a bridge | spawns the agent directly |
-| Token & cost budgets | inert (no usage reported) | **work normally** |
+| Token & cost budgets | inert (no usage reported) | token limits use reported usage; dollar limits require reported cost |
 | Subprocess permission | blanket `--allow-run` | scoped to the named binaries |
 
 ## Quick start
@@ -39,7 +39,7 @@ primary_agent: "cli:claude-code?model=claude-sonnet-5"
 sub_agent:     "cli:codex?model=gpt-5.5-codex"
 ```
 
-A model is **required** for every `cli:` agent — see [Choosing a model](#choosing-a-model--required).
+A model is **required** for every `cli:` agent — see [Choosing a model](#choosing-a-model-required).
 
 ```python
 from fast_rlm import run, RLMConfig
@@ -73,7 +73,7 @@ Identical in shape to every other backend:
 3. fast-rlm executes that block in **its own Pyodide sandbox** and feeds the
    output back on the next turn.
 
-The agent never executes the code and never writes files — fast-rlm does.
+fast-rlm executes the REPL block. Native agent tools are a separate concern; see [Keeping work in the REPL](#keeping-work-in-the-repl).
 
 Two details that matter:
 
@@ -91,7 +91,7 @@ prepended to the prompt text instead.
 
 ## Choosing a model — required
 
-**Every CLI agent must state its model.** A run that omits one fails before
+**Every built-in CLI preset must state its model.** A run that omits one fails before
 anything is spawned:
 
 ```
@@ -176,8 +176,10 @@ cli_agents:
     primary_agent: "cli:claude-code?model=claude-sonnet-5"
     ```
 
-Unlike ACP, these CLIs report token usage — so `max_money_spent`,
-`max_completion_tokens`, and `max_prompt_tokens` all work.
+The built-in presets parse token counts for `max_completion_tokens` and
+`max_prompt_tokens`. `max_money_spent` needs a cost as well: Claude Code reports
+one, but the Codex preset has no cost field. Set `max_global_calls` if you need
+a limit independent of usage reporting.
 
 Claude splits prompt tokens across uncached, cache-read, and cache-creation
 fields; fast-rlm sums them, so `prompt_tokens` means the same thing here as on
@@ -360,8 +362,7 @@ detected. Exit code is non-zero on any failure.
 
 - **No streaming.** One reply per turn, as with ACP. fast-rlm consumes whole
   turns anyway.
-- **Each call is a fresh process.** History is re-sent every step, so there is no
-  provider-side cache reuse across steps. Both CLIs support session resume
+- **Each call is a fresh process.** History is re-sent every step, so each process needs the conversation again. Provider-side prompt caching depends on the provider. Both CLIs support session resume
   (`claude --resume`, `codex exec resume`) — a possible future optimisation.
 - **Version drift.** Presets are verified against `claude 2.1.x`,
   `codex-cli 0.149.x`, and current opencode. If a flag changes, override the
