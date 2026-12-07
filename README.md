@@ -1,10 +1,8 @@
 # fast-rlm
 
-[![PyPI](https://img.shields.io/pypi/v/fast-rlm)](https://pypi.org/project/fast-rlm/)
-[![GitHub](https://img.shields.io/github/stars/avbiswas/fast-rlm)](https://github.com/avbiswas/fast-rlm)
 [![Docs](https://img.shields.io/badge/docs-avbiswas.github.io%2Ffast--rlm-blue)](https://avbiswas.github.io/fast-rlm/)
 
-A Python API and command-line tool for Recursive Language Models (RLMs). The engine runs on Deno and executes the agent's Python code in Pyodide.
+A Python API and command-line tool for Recursive Language Models (RLMs). The engine runs on Deno and executes the agent's Python code in Pyodide. 
 
 [GitHub](https://github.com/avbiswas/fast-rlm) | [Documentation](https://avbiswas.github.io/fast-rlm/) | [PyPI](https://pypi.org/project/fast-rlm/)
 
