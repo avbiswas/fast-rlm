@@ -58,3 +58,4 @@ nav:
   - Development:
       - From Source: development/from-source.md
       - Benchmarks: development/benchmarks.md
+      - Ledger Pilot Results: development/ledger-pilot.md

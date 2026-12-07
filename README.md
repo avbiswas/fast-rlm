@@ -473,6 +473,12 @@ Auth uses Application Default Credentials. Either run `gcloud auth application-d
 
 ---
 
+## Offline ledger benchmark
+
+Run `python3 benchmarks/ledger_benchmark.py prompts` to print five ledger questions. See [Benchmarks](docs/development/benchmarks.md) for scoring and the separate live-model suites.
+
+---
+
 ## Log Viewer
 
 ![TUI Log Viewer](docs/images/tui.jpeg)
