@@ -1,127 +1,36 @@
 # Benchmarks
 
-fast-rlm includes evaluation scripts under `benchmarks/` for testing against standard long-context datasets.
+## Five ledger questions (offline)
 
-## Setup
-
-Install benchmark dependencies:
+Use `benchmarks/ledger_benchmark.py` to print five fixed questions about a CSV ledger. Each asks for one integer. Generating questions and scoring answers require only Python's standard library: neither command calls a model.
 
 ```bash
-uv sync --extra benchmarks
+python3 benchmarks/ledger_benchmark.py prompts
+python3 benchmarks/ledger_benchmark.py score answers.json
 ```
 
-This adds the [`datasets`](https://huggingface.co/docs/datasets/) library from Hugging Face.
+The first command prints a JSON array of `id` and `query` pairs. For the second, save a JSON object with one predicted answer for each of the five IDs as `answers.json`. Use IDs from `prompts`, not their positions in the array. Keep the answer key out of model inputs.
 
-## Available Benchmarks
+## Direct-model pilot
 
-### LongBench (NarrativeQA)
+On macOS or Linux, `python3 benchmarks/ledger_pilot.py openai/gpt-6-luna` previews five requests without sending them. Live execution requires `--execute` and `RLM_MODEL_API_KEY`. The runner writes a local reservation journal before each request. Keep that journal between runs: deleting it discards the spending and duplicate-request checks for earlier runs.
 
-**Dataset:** [THUDM/LongBench](https://huggingface.co/datasets/THUDM/LongBench) — a multi-task benchmark for long context understanding.
+Five models returned five correct answers each. A sixth returned no answers. See the [pilot results](ledger-pilot.md) for costs and limitations. This pilot did not run recursive fast-rlm agents.
 
-**What it tests:** Reading comprehension over long narratives. The agent receives a full story plus a question, and must find the answer by exploring the text through its REPL.
+## Long-context benchmarks (live model calls)
+
+These scripts run the full agent. NIAH makes its own data; LongBench and OOLONG stream examples from Hugging Face. Install the dataset dependency from the project root with `uv sync --extra benchmarks`.
+
+| Script in `benchmarks/` | What the agent does | Scoring |
+|---|---|---|
+| `niah_benchmark.py` | Retrieve a hidden number from a synthetic document. Adjust its size with `--haystack-words`. | Numeric match |
+| `longbench_benchmark.py` | Answer a question about a story (`--config narrativeqa`) or another LongBench subset. | Best token F1 against reference answers; default pass threshold `0.3` |
+| `oolong_synth_benchmark.py` | Aggregate information across many labeled lines. Filter with `--task counting`, `user`, or `timeline`. | Numeric match or normalized label match |
+
+Inspect the options without running inference:
 
 ```bash
-uv run benchmarks/longbench_benchmark.py
+uv run benchmarks/niah_benchmark.py --help
 ```
 
-??? note "Full source: `benchmarks/longbench_benchmark.py`"
-
-    ```python
-    import fast_rlm
-    from datasets import load_dataset
-
-    ds = load_dataset("THUDM/LongBench",
-                      "narrativeqa",
-                      split="test",
-                      trust_remote_code=True)
-    idx = 140
-
-    example = ds[idx]
-
-    query = f"""
-    {example['input']}
-
-    {example['context']}
-    """
-
-    data = fast_rlm.run(query, prefix=f"longbench_hotpot_idx{idx}")
-    print("Expected answer: ", example['answers'])
-    ```
-
-To test a different example, change `idx`:
-
-```python
-idx = 100  # try different indices
-```
-
----
-
-### Oolong Synth
-
-**Dataset:** [oolongbench/oolong-synth](https://huggingface.co/datasets/oolongbench/oolong-synth) — synthetic long-context tasks including timeline ordering, user tracking, and counting.
-
-**What it tests:** Precise information extraction from very long synthetic contexts. Tasks include tracking timelines, counting occurrences, and following user actions across large documents.
-
-```bash
-uv run benchmarks/oolong_synth_benchmark.py
-```
-
-??? note "Full source: `benchmarks/oolong_synth_benchmark.py`"
-
-    ```python
-    import fast_rlm
-    from datasets import load_dataset
-
-    ds = load_dataset("oolongbench/oolong-synth",
-                      split="test")
-    idx = 100
-
-    example = ds[idx]
-    print(example['answer'])
-
-    query = f"""
-    {example['context_window_text_with_labels']}
-
-    {example['question']}
-    """
-
-    data = fast_rlm.run(query, prefix=f"oolong_synth_idx{idx}")
-    print("Expected answer: ", example['answer'])
-    ```
-
-You can filter by task type:
-
-```python
-# Available task groups: 'timeline', 'user', 'counting'
-ds = ds.filter(lambda x: x['task_group'] == 'counting')
-```
-
----
-
-## Adding New Benchmarks
-
-Create a new file in `benchmarks/`. The pattern is simple:
-
-```python
-import fast_rlm
-from datasets import load_dataset
-
-# 1. Load a dataset
-ds = load_dataset("your/dataset", split="test")
-
-# 2. Pick an example
-example = ds[0]
-
-# 3. Build a query (question + context)
-query = f"{example['question']}\n\n{example['context']}"
-
-# 4. Run it
-result = fast_rlm.run(query, prefix="my_benchmark")
-
-# 5. Compare
-print("Got:", result["results"])
-print("Expected:", example["answer"])
-print("Cost:", result["usage"]["cost"])
-```
-
-The `usage` field in every result gives you per-run cost and token tracking, useful for comparing efficiency across models and configurations.
+For a live experiment, select the model explicitly with `--model`. Start with `-n 1 -c 1` (one example, one concurrent run). `--max-money` is a **per-run soft limit**, not a cap on the whole benchmark. Dataset downloads, model calls, and optional LongBench judging are separate from offline ledger scoring.
