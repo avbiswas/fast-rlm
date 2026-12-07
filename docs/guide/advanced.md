@@ -1,12 +1,12 @@
 # Advanced Customization
 
-Beyond setting a model and a budget, fast-rlm exposes a few hooks for shaping how the agent actually interacts with the world: registering your own Python tools, controlling what the model sees about them, and handing them credentials without leaking them into the prompt.
+Beyond setting a model and a budget, fast-rlm exposes a few hooks for shaping how the agent actually interacts with the world: registering your own Python tools, controlling what the model sees about them, and passing selected environment variables into the REPL.
 
 This page covers:
 
 1. [Input / Output Signatures](#input-output-signatures) — what the model sees about your tool.
 2. [Tool Calling Process](#tool-calling-process) — how a tool registered in Python ends up callable inside the REPL, and how sub-agents inherit (or don't inherit) tools.
-3. [Environment Variables](#environment-variables) — how to hand credentials to a tool without exposing them to the model.
+3. [Environment Variables](#environment-variables) — what code can read and what can reach the log.
 4. [MCP servers](#mcp-servers) — connect external Model Context Protocol servers and use their tools, resources, and templates in the REPL.
 
 Inside the REPL the root agent has two built-in tools — `llm_query` and `FINAL` — and may also receive user-defined Python functions as tools. There is no separate tool-calling API: tools are just callables in the REPL namespace, invoked exactly like regular Python functions.
@@ -67,6 +67,7 @@ import fast_rlm
 result = fast_rlm.run(
     "Pick the short titles from the list and summarise them.",
     tools=[filter_short],
+    config={"primary_agent": "z-ai/glm-5"},
 )
 ```
 
@@ -167,6 +168,7 @@ def search_web(query: str, top_k: int = 5) -> list[dict]:
 
 result = fast_rlm.run(
     "Find three recent papers on recursive language models.",
+    config={"primary_agent": "z-ai/glm-5"},
     tools=[search_web],
     env_variables={"TAVILY_API_KEY": os.environ["TAVILY_API_KEY"]},
 )
@@ -176,7 +178,7 @@ result = fast_rlm.run(
 
 - `env_variables` must be a `dict[str, str]`.
 - Each entry is injected into `os.environ` inside **every** Pyodide REPL spawned by the run — the root agent and all sub-agents. Sub-agents inherit env vars automatically (unlike tools).
-- They are **not** set on the host Deno process and never appear in prompts, logs, or model context. The model only sees a tool's signature + docstring, so the key stays hidden as long as your tool doesn't `print` or `return` it.
+- The values are not automatically added to prompts. Agent-written code can read them directly and may expose them in output, logs, or later prompts. Use narrowly scoped credentials.
 - Tools read them with the normal `os.environ["..."]`. Remember to do the `import os` inside the tool body (see the [self-containment rule](#4-tools-must-be-self-contained)).
 
 !!! warning "Don't echo secrets back to the model"
@@ -195,6 +197,7 @@ import fast_rlm
 
 result = fast_rlm.run(
     "Read /data/report.md and summarise it in three bullets.",
+    config={"primary_agent": "z-ai/glm-5"},
     mcp_servers={
         "fs":  {"command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/data"]},
         "web": {"url": "http://localhost:3333/mcp", "headers": {"Authorization": "Bearer ..."}},
@@ -220,6 +223,6 @@ A few rules mirror the Python-tool model:
 
 - **Sub-agents inherit no MCP access by default.** Grant a child specific servers by name: `await llm_query(task, mcp=["fs"])`. Set `RLMConfig(inherit_mcp=True)` to flip that default so every sub-agent can reach the servers its parent can; `mcp=[...]` still narrows a single call, and `mcp=[]` denies one entirely. Inheritance only ever narrows with depth — a child never gains a server its parent was denied. Enable it only when every configured server is safe for sub-agents to call.
 - **Server auth stays host-side.** Headers / spawn-env for a server are never shown to the model.
-- **stdio servers are not sandboxed.** A configured shell or filesystem server runs as a full-privilege host subprocess (and grants Deno `--allow-run`). Only point fast-rlm at servers you trust.
+- **stdio servers are not sandboxed.** A configured shell or filesystem server runs as a full-privilege host subprocess (the launcher grants permission to spawn its command). Only point fast-rlm at servers you trust.
 
 See the [MCP servers section in the README](https://github.com/avbiswas/fast-rlm#mcp-servers) and [`examples/mcp_wikipedia_research.py`](https://github.com/avbiswas/fast-rlm/blob/main/examples/mcp_wikipedia_research.py) for a runnable two-server demo (web fetch + filesystem).

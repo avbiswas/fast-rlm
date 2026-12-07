@@ -10,3 +10,4 @@ logs/*
 .venv*
 data/*
 scripts/mcp_testbed/node_modules/*
+benchmarks/.ledger_pilot_journal.jsonl

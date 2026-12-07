@@ -1,106 +1,35 @@
 # Development from Source
 
-## Prerequisites
-
-- [Deno](https://deno.land/) 2+
-- [Bun](https://bun.sh/) (for the log viewer)
-- [uv](https://docs.astral.sh/uv/) (for Python/benchmarks)
-
-On Windows, you can install Deno with npm:
-
-```powershell
-npm install -g deno
-```
-
-## Setup
+From the project root, install Python 3.10+ and [Deno](https://deno.land/) 2+, then set up the Python environment:
 
 ```bash
-git clone https://github.com/avbiswas/fast-rlm.git
-cd fast-rlm
+uv sync
+uv run fast-rlm --help
 ```
 
-### Install log viewer dependencies
+The Python package looks for the bundled TypeScript engine in a wheel, or the engine in the project root when developing from source. Bun is only needed for the interactive viewer. Install the [credentials for your backend](../guide/configuration.md#model-names) before running a model.
+
+## Run an example
 
 ```bash
-cd tui_log_viewer && bun install && cd ..
+uv run fast-rlm "What is 2 + 3?" --primary-agent z-ai/glm-5
 ```
 
-### Set your API key
+This calls the selected model. The standalone `deno task test_counting_r` also calls a model, using `test_counting_r.config.yaml`; it is not an offline unit test. For a direct `deno task subagent` run, set `primary_agent` in the engine's `rlm_config.yaml` or supply `--config` with your own YAML.
 
-Create a `.env` file in the project root:
+## Where to make changes
 
-```
-RLM_MODEL_API_KEY=sk-or-...
-RLM_MODEL_BASE_URL=https://openrouter.ai/api/v1
-```
+| Path | What lives there |
+|---|---|
+| `fast_rlm/` | Python API (`run`, `Session`, `RLMConfig`), subprocess launcher, and `fast-rlm` / `fast-rlm-log` entry points |
+| `src/` | Deno engine: recursion, Pyodide REPL, model backends, logging and session state |
+| `tests/` | Python and Deno tests |
+| `tui_log_viewer/` | Bun / OpenTUI log viewer |
+| `benchmarks/` | [Evaluation scripts](benchmarks.md) |
+| `docs/`, `mkdocs.yml` | MkDocs Material source and navigation |
 
-Or use `.envrc` with [direnv](https://direnv.net/):
+To check documentation changes without touching an existing `site/`, install `mkdocs-material` in a docs environment and build to a fresh directory:
 
 ```bash
-export RLM_MODEL_API_KEY=sk-or-...
-export RLM_MODEL_BASE_URL=https://openrouter.ai/api/v1  # optional, this is the default
-```
-
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `RLM_MODEL_API_KEY` | API key for your LLM provider | _(required)_ |
-| `RLM_MODEL_BASE_URL` | OpenAI-compatible base URL | `https://openrouter.ai/api/v1` |
-
-## Configuration
-
-Edit `rlm_config.yaml` at the project root:
-
-```yaml
-max_calls_per_subagent: 20
-max_depth: 3
-truncate_len: 2000
-primary_agent: "z-ai/glm-5"   # REQUIRED — no default
-# sub_agent is optional; omit it to reuse primary_agent for subagents
-sub_agent: "minimax/minimax-m2.5"
-max_money_spent: 1.0
-```
-
-## Running
-
-```bash
-# Run the counting-r example
-deno task test_counting_r
-
-# Run the subagent directly
-echo "What is 2+2?" | deno task subagent
-
-# View logs
-./viewlog logs/<logfile>.jsonl
-```
-
-## Editable Python install
-
-To develop the Python package locally:
-
-```bash
-uv pip install -e .
-```
-
-Changes to `fast_rlm/` and `src/` are reflected immediately — no rebuild needed.
-
-## Project structure
-
-```
-fast-rlm/
-├── fast_rlm/              # Python package
-│   ├── __init__.py        # Public API: run(), RLMConfig
-│   ├── _runner.py         # Engine discovery, config merge, subprocess
-│   └── _cli.py            # fast-rlm-log CLI entry point
-├── src/                   # TypeScript engine (Deno)
-│   ├── subagents.ts       # Core recursive agent loop
-│   ├── call_llm.ts        # LLM API client
-│   ├── prompt.ts          # System prompt
-│   ├── logging.ts         # Pino-based JSONL logger
-│   ├── ui.ts              # Terminal UI (spinners, boxes)
-│   └── usage.ts           # Token/cost tracking
-├── tui_log_viewer/        # OpenTUI log viewer (Bun)
-├── benchmarks/            # Evaluation scripts
-├── deno.json              # Deno config + task definitions
-├── rlm_config.yaml        # Default agent configuration
-└── pyproject.toml         # Python build config (hatchling)
+mkdocs build --strict --site-dir "$(mktemp -d)"
 ```
