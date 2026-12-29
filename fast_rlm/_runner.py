@@ -540,7 +540,8 @@ def run(
             noted in the instruction so it knows the format). When the loaded
             value is a dict with no ``instruction`` key, `instruction` is injected
             into it.
-        log_dir: Optional directory for the run's ``.jsonl`` transcript. Defaults
+        log_dir: Directory for the run's ``.jsonl`` transcript. Relative paths
+            are resolved from the caller's working directory. Defaults
             to ``<cwd>/logs``. The returned dict's ``log_file`` gives the exact
             path written, so callers can locate/tail the live transcript.
         session_dir: Optional directory holding a persistent, resumable session
@@ -619,7 +620,11 @@ def run(
         merged_config["sub_agent"] = merged_config["primary_agent"]
 
     output_file = tempfile.mktemp(suffix=".json")
-    log_dir = log_dir if log_dir is not None else os.path.join(os.getcwd(), "logs")
+    if log_dir is None:
+        log_dir = os.path.join(os.getcwd(), "logs")
+    elif log_dir and not Path(log_dir).is_absolute():
+        # The engine runs with its own working directory.
+        log_dir = os.path.abspath(log_dir)
 
     cmd = _deno_prefix_cmd() + [
         "run",

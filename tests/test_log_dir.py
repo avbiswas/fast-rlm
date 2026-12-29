@@ -9,12 +9,15 @@ import json
 import os
 import types
 
+import pytest
+
 import fast_rlm._runner as _runner
 from fast_rlm._runner import run
 
 
 def _install_fake_engine(monkeypatch, recorder):
     monkeypatch.setattr(_runner, "_check_deno", lambda: None)
+    monkeypatch.setattr(_runner, "_deno_prefix_cmd", lambda: ["deno"])
 
     def fake_run(cmd, input=None, **kwargs):
         recorder["cmd"] = list(cmd)
@@ -36,6 +39,16 @@ def test_log_dir_passed_through(monkeypatch, tmp_path):
     custom = str(tmp_path / "my_logs")
     run("hi", config={"primary_agent": "x"}, log_dir=custom)
     assert _log_dir_arg(rec["cmd"]) == custom
+
+
+# On Windows a single leading separator inherits the caller's drive.
+@pytest.mark.parametrize("log_dir", ["my logs", os.sep + "logs"])
+def test_log_dir_resolves_from_caller(monkeypatch, tmp_path, log_dir):
+    rec = {}
+    _install_fake_engine(monkeypatch, rec)
+    monkeypatch.chdir(tmp_path)
+    run("hi", config={"primary_agent": "x"}, log_dir=log_dir)
+    assert _log_dir_arg(rec["cmd"]) == str(tmp_path / log_dir)
 
 
 def test_log_dir_defaults_to_cwd_logs(monkeypatch):
